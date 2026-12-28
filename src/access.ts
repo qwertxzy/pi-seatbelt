@@ -14,7 +14,7 @@
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
-import { SYSTEM_BASELINE } from "./profile.ts";
+import { builtinPolicyPaths, SYSTEM_BASELINE } from "./profile.ts";
 import type { SeatbeltConfig } from "./config.ts";
 
 // Outside-cwd locations considered harmless for the file-tool gate
@@ -149,4 +149,62 @@ export function restoreAccess(
 		(entry.customType === GRANT_ENTRY ? grants : gates).push(parsed);
 	}
 	return { grants, gates };
+}
+
+export interface GrantReportOptions {
+	cwd: string;
+	home: string;
+	cfg: Pick<SeatbeltConfig, "extraReadPaths" | "extraWritePaths">;
+	grants: readonly AccessEntry[];
+	gates: readonly AccessEntry[];
+	sandboxActive: boolean;
+	netAllowed: boolean;
+	blocked?: boolean;
+}
+
+function accessTag(kind: "path" | "prefix"): string {
+	return kind === "prefix" ? "prefix" : "path";
+}
+
+/**
+ * Human-readable report of every filesystem grant for the current session,
+ * grouped by where it comes from: builtin policy, config file, or interactive
+ * approvals (grant tool + file-tool gate). Powers /grants.
+ */
+export function formatGrantReport(opts: GrantReportOptions): string {
+	const { cwd, home, cfg, grants, gates, sandboxActive, netAllowed } = opts;
+	const lines: string[] = [];
+
+	let state: string;
+	if (!sandboxActive) state = "🔓 yolo — sandbox disabled";
+	else if (opts.blocked) state = "🚫 blocked — sandbox-exec unavailable";
+	else state = `🔒 sandbox on · ${netAllowed ? "network allowed" : "network restricted (remote TCP+UDP denied)"}`;
+	lines.push(`seatbelt: ${state}`);
+
+	const builtin = builtinPolicyPaths(cwd, home);
+	lines.push("", "builtin policy (always on):");
+	lines.push(`  rw   ${cwd} (cwd)`);
+	lines.push(`  rw   ${builtin.rw.slice(1).join(" ")}`);
+	lines.push(`  rx   ${builtin.rx.join(" ")}`);
+	lines.push(`  w    ${builtin.w.join(" ")}`);
+	lines.push(`  r    ${builtin.r.join(" ")}`);
+	lines.push("  r*   browse everywhere: stat + directory listing (content reads stay gated)");
+
+	if (cfg.extraReadPaths.length > 0 || cfg.extraWritePaths.length > 0) {
+		lines.push("", "config (seatbelt.json):");
+		if (cfg.extraReadPaths.length > 0) lines.push(`  r    ${cfg.extraReadPaths.join(" ")}`);
+		if (cfg.extraWritePaths.length > 0) lines.push(`  rw   ${cfg.extraWritePaths.join(" ")}`);
+	}
+
+	if (grants.length > 0 || gates.length > 0) {
+		lines.push("", "interactive (this session):");
+		for (const g of grants) {
+			lines.push(`  rw   ${g.path} (${accessTag(g.kind)})  [bash sandbox]`);
+		}
+		for (const g of gates) {
+			lines.push(`  r    ${g.path} (${accessTag(g.kind)})  [${g.tool} tool gate]`);
+		}
+	}
+
+	return lines.join("\n");
 }

@@ -54,6 +54,7 @@ dialog. The browse tier does not unlock the read tool.
 |---------|--------|
 | `/yolo` | Toggle the sandbox off entirely for the session |
 | `/net`  | Toggle network restriction (OFF = remote TCP+UDP denied; unix sockets and mach services keep working; DNS may still resolve via mDNSResponder but connections fail) |
+| `/grants` | Show every filesystem grant of this session and its origin (builtin policy / config / interactive) |
 
 ## Why Seatbelt
 

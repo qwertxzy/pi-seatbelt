@@ -7,6 +7,7 @@ import { defaults } from "../src/config.ts";
 import {
 	askAccessDialog,
 	fileGateReason,
+	formatGrantReport,
 	isCovered,
 	restoreAccess,
 	GRANT_ENTRY,
@@ -192,4 +193,61 @@ test("askAccessDialog: deny and abort grant nothing", async () => {
 		const abortUi = { select: async () => undefined, editor: async () => undefined };
 		assert.equal(await askAccessDialog(abortUi, target, "bash"), undefined);
 	});
+});
+
+test("formatGrantReport: groups grants by origin (builtin, config, interactive)", async () => {
+	await withHome(async (home) => {
+		const cwd = "/tmp/wk";
+		const report = formatGrantReport({
+			cwd,
+			home,
+			cfg: { ...defaults, extraReadPaths: ["/data/ro"], extraWritePaths: ["/data/rw"] },
+			grants: [{ tool: "bash", kind: "prefix", path: "/Users/leopu" }],
+			gates: [{ tool: "read", kind: "path", path: "/Users/leopu/.zprofile" }],
+			sandboxActive: true,
+			netAllowed: true,
+		});
+		// status line
+		assert.match(report, /sandbox on/);
+		assert.match(report, /network allowed/);
+		// builtin group: cwd, tmp spellings, pi/local, baseline, dev nodes, browse
+		assert.match(report, /builtin/);
+		assert.match(report, new RegExp(`rw\\s+${cwd} \\(cwd\\)`));
+		assert.match(report, /\/private\/var\/tmp/);
+		assert.match(report, new RegExp(`${home}\/\\.pi`));
+		assert.match(report, /rx\s+\/System/);
+		assert.match(report, /w\s+\/dev\/null/);
+		assert.match(report, /r\s+\/dev\/zero/);
+		assert.match(report, /browse/);
+		// config group
+		assert.match(report, /config/);
+		assert.match(report, /r\s+\/data\/ro/);
+		assert.match(report, /rw\s+\/data\/rw/);
+		// interactive group: sandbox grants and tool-scoped gate approvals
+		assert.match(report, /interactive/);
+		assert.match(report, /rw\s+\/Users\/leopu \(prefix\)\s+\[bash sandbox\]/);
+		assert.match(report, /r\s+\/Users\/leopu\/\.zprofile \(path\)\s+\[read tool gate\]/);
+	});
+});
+
+test("formatGrantReport: omits empty groups, shows yolo/net-off/blocked states", () => {
+	const base = {
+		cwd: "/tmp/wk",
+		home: "/Users/u",
+		cfg: { ...defaults },
+		grants: [],
+		gates: [],
+		sandboxActive: false,
+		netAllowed: true,
+	};
+	const yolo = formatGrantReport({ ...base });
+	assert.match(yolo, /yolo/);
+	assert.ok(!/config \(seatbelt\.json\)/.test(yolo), "empty config group must be omitted");
+	assert.ok(!/interactive/.test(yolo), "empty interactive group must be omitted");
+
+	const netOff = formatGrantReport({ ...base, sandboxActive: true, netAllowed: false });
+	assert.match(netOff, /network restricted/);
+
+	const blocked = formatGrantReport({ ...base, sandboxActive: true, blocked: true });
+	assert.match(blocked, /blocked/);
 });

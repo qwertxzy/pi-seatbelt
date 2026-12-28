@@ -39,6 +39,28 @@ export const SYSTEM_BASELINE: readonly string[] = [
 /** /dev nodes every command may need (redirects, RNG). */
 const DEV_READ = ["/dev/null", "/dev/zero", "/dev/urandom", "/dev/random"];
 
+/** The always-on read-write entries of the policy (cwd, tmp spellings, pi/local state). */
+const RW_TMP = ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"];
+
+/**
+ * The built-in (always-on) policy for a given cwd/home, grouped by access.
+ * Shared between buildProfile and the /grants report so the two can never
+ * drift apart.
+ */
+export function builtinPolicyPaths(cwd: string, home: string): {
+	rw: string[];
+	rx: string[];
+	r: string[];
+	w: string[];
+} {
+	return {
+		rw: [cwd, ...RW_TMP, `${home}/.pi`, `${home}/.local`],
+		rx: [...SYSTEM_BASELINE],
+		r: DEV_READ.filter((p) => p !== "/dev/null"),
+		w: ["/dev/null"],
+	};
+}
+
 /** Always double-quote; escape backslash first, then quotes. */
 export function sbplQuote(p: string): string {
 	return `"${p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
@@ -75,16 +97,8 @@ export function buildProfile(
 	const grantWriteExec = grantsUsable.map(grantFilter);
 
 	// read-write set: cwd, both tmp spellings, pi + local state dirs, extras
-	const rw = [
-		cwd,
-		"/tmp",
-		"/private/tmp",
-		"/var/tmp",
-		"/private/var/tmp",
-		`${home}/.pi`,
-		`${home}/.local`,
-		...cfg.extraWritePaths,
-	];
+	const builtin = builtinPolicyPaths(cwd, home);
+	const rw = [...builtin.rw, ...cfg.extraWritePaths];
 
 	const readDataGroup = [
 		subpaths(SYSTEM_BASELINE),

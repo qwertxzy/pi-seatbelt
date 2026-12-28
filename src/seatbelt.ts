@@ -38,6 +38,7 @@ import { buildHint, extractPaths, looksLikeSandboxDenial } from "./hint.ts";
 import {
 	askAccessDialog,
 	fileGateReason,
+	formatGrantReport,
 	isCovered,
 	restoreAccess,
 	GRANT_ENTRY,
@@ -151,6 +152,23 @@ export default function piSeatbelt(pi: ExtensionAPI) {
 				ctx.ui.notify("pi-seatbelt: network allowed", "info");
 			}
 			syncStatus(ctx.ui);
+		},
+	});
+
+	pi.registerCommand("grants", {
+		description: "Show every filesystem grant of this session and where it comes from",
+		handler: async (_args, ctx) => {
+			const report = formatGrantReport({
+				cwd,
+				home: os.homedir(),
+				cfg,
+				grants,
+				gates: gateApproved,
+				sandboxActive,
+				netAllowed,
+				blocked: blockMode,
+			});
+			ctx.ui.notify(report, "info");
 		},
 	});
 
