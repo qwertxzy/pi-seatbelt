@@ -125,88 +125,71 @@ test("restoreAccess preserves multi-entry order within each list", () => {
 	assert.deepEqual(restored.grants.map((e) => e.path), ["/one", "/two"]);
 });
 
-test("askAccessDialog: file target — quick grant is one Enter, folder prefix is one Enter, input only for custom", async () => {
-	await withHome(async (home) => {
-		const target = path.join(home, "pi-seatbelt-test-file.txt");
-		const calls: string[] = [];
-		const ui = {
-			select: async (_t: string, options: string[]) => {
-				calls.push(`select:${options.length}`);
-				return options.find((o) => o.startsWith("Allow its folder")) ?? options[0];
-			},
-			input: async () => {
-				calls.push("input");
-				return undefined;
-			},
-		};
-		const entry = await askAccessDialog(ui, target, "bash");
-		assert.deepEqual(entry, { tool: "bash", kind: "prefix", path: home });
-		assert.deepEqual(calls, ["select:4"], "input must not open for the folder option");
-	});
-});
-
-test("askAccessDialog: directory target offers the subtree itself as prefix", async () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "seatbelt-dialog-"));
-	try {
-		const ui = {
-			select: async (_t: string, options: string[]) => {
-				assert.ok(options[1] === `Allow ${dir} and everything under it`, JSON.stringify(options));
-				return options[1];
-			},
-			input: async () => {
-				throw new Error("input must not open");
-			},
-		};
-		const entry = await askAccessDialog(ui, dir, "read");
-		assert.deepEqual(entry, { tool: "read", kind: "prefix", path: dir });
-	} finally {
-		fs.rmSync(dir, { recursive: true, force: true });
-	}
-});
-
-test("askAccessDialog: custom prefix is the only path that opens an input", async () => {
-	await withHome(async (home) => {
-		const target = path.join(home, "x.txt");
-		const ui = {
-			select: async (_t: string, options: string[]) => options.find((o) => o.startsWith("Allow a custom prefix")) ?? options[0],
-			input: async (_title: string, placeholder?: string) => {
-				assert.equal(placeholder, home);
-				return "~/granted-dir";
-			},
-		};
-		const entry = await askAccessDialog(ui, target, "bash");
-		assert.deepEqual(entry, { tool: "bash", kind: "prefix", path: path.join(home, "granted-dir") });
-	});
-});
-
-test("askAccessDialog: deny, abort, and empty custom input append nothing", async () => {
-	await withHome(async (_home) => {
-		const target = path.join(os.homedir(), "x.txt");
-		const denyUi = { select: async (_t: string, o: string[]) => o.find((x) => x === "Deny"), input: async () => undefined };
-		assert.equal(await askAccessDialog(denyUi, target, "bash"), undefined);
-		const abortUi = { select: async () => undefined, input: async () => undefined };
-		assert.equal(await askAccessDialog(abortUi, target, "bash"), undefined);
-		const emptyUi = {
-			select: async (_t: string, o: string[]) => o.find((x) => x.startsWith("Allow a custom prefix")),
-			input: async () => "   ",
-		};
-		assert.equal(await askAccessDialog(emptyUi, target, "bash"), undefined);
-	});
-});
-
-test("askAccessDialog: quick grant is the first option and needs no input", async () => {
+test("askAccessDialog: quick grant is option 1 and never opens an editor", async () => {
 	await withHome(async (_home) => {
 		const target = path.join(os.homedir(), "x.txt");
 		const ui = {
 			select: async (_t: string, options: string[]) => {
-				assert.match(options[0], /Allow .* for this session$/);
+				assert.deepEqual(options, [
+					`Allow ${target} for this session`,
+					"Allow a prefix for this session",
+					"Deny",
+				]);
 				return options[0];
 			},
-			input: async () => {
-				throw new Error("input must not open for the quick grant");
+			editor: async () => {
+				throw new Error("editor must not open for the quick grant");
 			},
 		};
 		const entry = await askAccessDialog(ui, target, "bash");
 		assert.deepEqual(entry, { tool: "bash", kind: "path", path: target });
+	});
+});
+
+test("askAccessDialog: prefix option opens an editor PRE-FILLED with the asked path; edited value becomes the prefix", async () => {
+	await withHome(async (home) => {
+		const target = path.join(home, "sub", "x.txt");
+		const ui = {
+			select: async (_t: string, options: string[]) => options[1],
+			editor: async (_title: string, prefill?: string) => {
+				assert.equal(prefill, target, "editor must be pre-filled with the asked path");
+				return path.join(home, "sub"); // user trimmed the filename off
+			},
+		};
+		const entry = await askAccessDialog(ui, target, "bash");
+		assert.deepEqual(entry, { tool: "bash", kind: "prefix", path: path.join(home, "sub") });
+	});
+});
+
+test("askAccessDialog: prefix editor tilde input expands; empty or cancelled edit grants nothing", async () => {
+	await withHome(async (home) => {
+		const target = path.join(home, "x.txt");
+		const tildeUi = {
+			select: async (_t: string, options: string[]) => options[1],
+			editor: async () => "~/granted-dir",
+		};
+		assert.deepEqual(await askAccessDialog(tildeUi, target, "bash"), {
+			tool: "bash", kind: "prefix", path: path.join(home, "granted-dir"),
+		});
+		const emptyUi = {
+			select: async (_t: string, options: string[]) => options[1],
+			editor: async () => "   ",
+		};
+		assert.equal(await askAccessDialog(emptyUi, target, "bash"), undefined);
+		const cancelUi = {
+			select: async (_t: string, options: string[]) => options[1],
+			editor: async () => undefined,
+		};
+		assert.equal(await askAccessDialog(cancelUi, target, "bash"), undefined);
+	});
+});
+
+test("askAccessDialog: deny and abort grant nothing", async () => {
+	await withHome(async (_home) => {
+		const target = path.join(os.homedir(), "x.txt");
+		const denyUi = { select: async (_t: string, o: string[]) => o.find((x) => x === "Deny"), editor: async () => undefined };
+		assert.equal(await askAccessDialog(denyUi, target, "bash"), undefined);
+		const abortUi = { select: async () => undefined, editor: async () => undefined };
+		assert.equal(await askAccessDialog(abortUi, target, "bash"), undefined);
 	});
 });

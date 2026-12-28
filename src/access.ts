@@ -86,19 +86,16 @@ export function isCovered(entries: readonly AccessEntry[], tool: string, resolve
 /** Minimal UI surface askAccessDialog needs (subset of pi's ExtensionUIContext). */
 export type AccessDialogUi = {
 	select(title: string, options: string[]): Promise<string | undefined>;
-	input(title: string, placeholder?: string): Promise<string | undefined>;
+	editor(title: string, prefill?: string): Promise<string | undefined>;
 };
 
 /**
- * The shared access dialog. One Enter press for every normal case:
- *   - "Allow <path> for this session" — the exact node (default, Enter)
- *   - "Allow <dir> and everything under it" — when the target is an existing
- *     directory (a path-grant on a directory covers only the node itself)
- *   - "Allow its folder <parent> for this session" — a subtree grant
- *   - "Allow a custom prefix for this session" — the ONLY case that opens a
- *     text input (pi's ui.input has no prefill support, so pre-computed
- *     choices keep the common paths to a single Enter)
- *   - "Deny"
+ * The shared access dialog — three options, one Enter each:
+ *   1. "Allow <path> for this session" — granted, no editor (default, Enter)
+ *   2. "Allow a prefix for this session" — opens an editor PRE-FILLED with the
+ *      asked path; the user edits it (e.g. trims to a directory) and presses
+ *      Enter to grant that prefix. Esc/empty cancels.
+ *   3. "Deny"
  * Returns an AccessEntry owned by tool, or undefined on deny/abort.
  */
 export async function askAccessDialog(
@@ -106,28 +103,17 @@ export async function askAccessDialog(
 	basePath: string,
 	ownerTool: string,
 ): Promise<AccessEntry | undefined> {
-	const parent = path.dirname(basePath);
-	let isDirectory = false;
-	try {
-		isDirectory = fs.statSync(basePath).isDirectory();
-	} catch {
-		/* missing node: treat as a file target */
-	}
-	const folderPrefix = isDirectory ? basePath : parent;
-	const folderLabel = isDirectory
-		? `Allow ${basePath} and everything under it`
-		: `Allow its folder ${parent} for this session`;
 	const quick = `Allow ${basePath} for this session`;
-	const custom = "Allow a custom prefix for this session";
-	const options = [quick, folderLabel, custom, "Deny"];
-	const choice = await ui.select("Access outside sandbox", options);
+	const prefixOption = "Allow a prefix for this session";
+	const choice = await ui.select("Access outside sandbox", [quick, prefixOption, "Deny"]);
 	if (!choice || choice === "Deny") return undefined;
 	if (choice === quick) return { tool: ownerTool, kind: "path", path: basePath };
-	if (choice === folderLabel) return { tool: ownerTool, kind: "prefix", path: folderPrefix };
-	if (choice === custom) {
-		const entered = await ui.input("Prefix to allow (directory)", parent);
-		if (entered === undefined || entered.trim() === "") return undefined;
-		return { tool: ownerTool, kind: "prefix", path: path.resolve(expandTilde(entered.trim())) };
+	if (choice === prefixOption) {
+		// editor pre-fills and is editable; Enter submits, Esc cancels (undefined)
+		const entered = await ui.editor("Prefix to allow for this session", basePath);
+		const firstLine = entered?.split("\n").find((l) => l.trim() !== "") ?? "";
+		if (firstLine.trim() === "") return undefined;
+		return { tool: ownerTool, kind: "prefix", path: path.resolve(expandTilde(firstLine.trim())) };
 	}
 	return undefined;
 }

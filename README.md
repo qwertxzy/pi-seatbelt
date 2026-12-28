@@ -30,12 +30,12 @@ heuristics.
 
 Denials surface as `Operation not permitted` in the command output; a hint
 appended to the result points the agent at the `grant` tool with the
-offending path. The dialog needs one Enter press for every normal case:
+offending path. The dialog has three options, one Enter each:
 
-- **Allow `<path>` for this session** — the exact node (default, Enter)
-- **Allow `<dir>` and everything under it** — when the target is a directory
-- **Allow its folder `<parent>` for this session** — a subtree grant
-- **Allow a custom prefix…** — the only case that opens a text input
+- **Allow `<path>` for this session** — granted, no editor (default, Enter)
+- **Allow a prefix for this session** — opens an editor **pre-filled with the
+  asked path**; edit it (e.g. trim to a directory) and press Enter to grant
+  that prefix; Esc or an empty edit cancels
 - **Deny**
 
 Approved grants apply to all subsequent commands. Grants and file-tool gate

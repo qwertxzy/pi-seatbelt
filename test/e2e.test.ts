@@ -183,69 +183,46 @@ test("extension tool layer: sandbox tiers, grant flow, session store, fail-close
 		assert.equal(r.isError, true);
 	});
 
-	await t.test("grant dialog: quick path, one-Enter folder prefix, custom-prefix input only on demand", async () => {
+	await t.test("grant dialog: quick grant one-Enter; prefix option opens editor pre-filled with the asked path", async () => {
 		const h = makeHarness();
 		wireSinks(h);
 		await h.runSessionStart(sessionCtx({ cwd }));
 		const grant = h.tools.get("grant")!;
-
-		// file target: second option is its folder as a prefix; picking it is one Enter
-		let seenOptions: string[] | undefined;
-		const uiFolder = {
-			select: async (_t: string, options: string[]) => {
-				seenOptions = options;
-				return options.find((o) => o.startsWith("Allow its folder") || o.includes("everything under it")) ?? options[0];
-			},
-			input: async () => {
-				throw new Error("input must not be shown for the folder option");
-			},
-			confirm: async () => false,
-			notify: () => {},
-		};
 		const fileTarget = path.join(home, "pi-seatbelt-e2e-notexist.txt");
-		const gFolder = await grant.execute("g4", { path: fileTarget }, undefined, undefined, toolCtx({ cwd, ui: uiFolder }));
-		assert.equal(gFolder.isError, undefined, textOf(gFolder));
-		assert.ok(seenOptions, "select was called");
-		assert.equal(seenOptions![0], `Allow ${fileTarget} for this session`);
-		assert.ok(seenOptions!.some((o) => o === `Allow its folder ${home} for this session`), JSON.stringify(seenOptions));
-		assert.ok(seenOptions!.includes("Allow a custom prefix for this session"));
-		assert.ok(seenOptions!.includes("Deny"));
-		assert.ok(h.appended.some((a) => a.customType === GRANT_ENTRY && (a.data as AccessEntry).kind === "prefix" && (a.data as AccessEntry).path === home));
 
-		// directory target: second option is the dir itself as a subtree prefix
-		const uiDir = {
-			select: async (_t: string, options: string[]) => options.find((o) => o.includes("everything under it")) ?? options[0],
-			input: async () => undefined,
-			confirm: async () => false,
-			notify: () => {},
-		};
-		const gDir = await grant.execute("g5", { path: grantDir }, undefined, undefined, toolCtx({ cwd, ui: uiDir }));
-		assert.equal(gDir.isError, undefined, textOf(gDir));
-		assert.ok(h.appended.some((a) => a.customType === GRANT_ENTRY && (a.data as AccessEntry).kind === "prefix" && (a.data as AccessEntry).path === grantDir));
-
-		// custom prefix: input only shown for the custom option
-		const uiCustom = {
-			select: async (_t: string, options: string[]) => options.find((o) => o.startsWith("Allow a custom prefix")) ?? options[0],
-			input: async (_title: string, placeholder?: string) => placeholder ?? "",
-			confirm: async () => false,
-			notify: () => {},
-		};
-		const gCustom = await grant.execute("g6", { path: fileTarget }, undefined, undefined, toolCtx({ cwd, ui: uiCustom }));
-		assert.equal(gCustom.isError, undefined, textOf(gCustom));
-		assert.ok(h.appended.some((a) => a.customType === GRANT_ENTRY && (a.data as AccessEntry).kind === "prefix" && (a.data as AccessEntry).path === home));
-
-		// quick grant: first option returns without any input call
+		// quick grant: first option, no editor
 		const uiQuick = {
-			select: async (_t: string, options: string[]) => options[0],
-			input: async () => {
-				throw new Error("input must not be shown for the quick grant");
+			select: async (_t: string, options: string[]) => {
+				assert.deepEqual(options, [
+					`Allow ${fileTarget} for this session`,
+					"Allow a prefix for this session",
+					"Deny",
+				]);
+				return options[0];
+			},
+			editor: async () => {
+				throw new Error("editor must not open for the quick grant");
 			},
 			confirm: async () => false,
 			notify: () => {},
 		};
-		const gQuick = await grant.execute("g7", { path: fileTarget }, undefined, undefined, toolCtx({ cwd, ui: uiQuick }));
+		const gQuick = await grant.execute("g4", { path: fileTarget }, undefined, undefined, toolCtx({ cwd, ui: uiQuick }));
 		assert.equal(gQuick.isError, undefined, textOf(gQuick));
 		assert.ok(h.appended.some((a) => a.customType === GRANT_ENTRY && (a.data as AccessEntry).kind === "path" && (a.data as AccessEntry).path === fileTarget));
+
+		// prefix: editor pre-filled with the asked path; user trims to a dir
+		const uiPrefix = {
+			select: async (_t: string, options: string[]) => options[1],
+			editor: async (_title: string, prefill?: string) => {
+				assert.equal(prefill, fileTarget, "editor must be pre-filled with the asked path");
+				return home;
+			},
+			confirm: async () => false,
+			notify: () => {},
+		};
+		const gPrefix = await grant.execute("g5", { path: fileTarget }, undefined, undefined, toolCtx({ cwd, ui: uiPrefix }));
+		assert.equal(gPrefix.isError, undefined, textOf(gPrefix));
+		assert.ok(h.appended.some((a) => a.customType === GRANT_ENTRY && (a.data as AccessEntry).kind === "prefix" && (a.data as AccessEntry).path === home));
 	});
 
 	await t.test("grant with UI allow: persisted via appendEntry and applied to the sandbox", async () => {
