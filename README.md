@@ -30,10 +30,12 @@ heuristics.
 
 Denials surface as `Operation not permitted` in the command output; a hint
 appended to the result points the agent at the `grant` tool with the
-offending path. The user gets one dialog:
+offending path. The dialog needs one Enter press for every normal case:
 
-- **Allow `<path>` for this session** — exact path
-- **Allow a prefix for this session** — editable directory prefix
+- **Allow `<path>` for this session** — the exact node (default, Enter)
+- **Allow `<dir>` and everything under it** — when the target is a directory
+- **Allow its folder `<parent>` for this session** — a subtree grant
+- **Allow a custom prefix…** — the only case that opens a text input
 - **Deny**
 
 Approved grants apply to all subsequent commands. Grants and file-tool gate
@@ -89,6 +91,13 @@ Two levels, merged; project-local wins per field:
 Fail-closed: if `sandbox-exec` is missing or fails its smoke test, bash
 calls are **blocked** — never silently unsandboxed. `unsandboxed: true` on
 the bash tool requires interactive confirmation each time.
+
+## Development
+
+Run `npm test` from the repo. Inside a sandboxed pi session, set
+`TMPDIR=/private/tmp` (tests must not write to `/var/folders`, which the
+policy denies, and nested `sandbox-exec` is refused by macOS, so the e2e
+suite skips itself there — run it unsandboxed for the full matrix).
 
 ## Layout
 

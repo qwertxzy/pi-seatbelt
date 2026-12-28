@@ -36,6 +36,7 @@ import { loadSeatbeltConfig, type SeatbeltConfig, type LoadedConfig } from "./co
 import { buildProfile, type Grant } from "./profile.ts";
 import { buildHint, extractPaths, looksLikeSandboxDenial } from "./hint.ts";
 import {
+	askAccessDialog,
 	fileGateReason,
 	isCovered,
 	restoreAccess,
@@ -44,36 +45,6 @@ import {
 	type AccessEntry,
 } from "./access.ts";
 import { createSeatbeltOperations, resolveSandboxExecBin, smokeTestSandboxExec } from "./ops.ts";
-
-/**
- * The shared access dialog: allow the path (default, Enter), allow an
- * editable prefix (whole session), or deny. Returns an AccessEntry owned by
- * tool, or undefined on deny/abort.
- */
-async function askAccessDialog(
-	ui: { select(title: string, options: string[]): Promise<string | undefined>; input(title: string, placeholder?: string): Promise<string | undefined> },
-	basePath: string,
-	ownerTool: string,
-): Promise<AccessEntry | undefined> {
-	const choice = await ui.select("Access outside sandbox", [
-		`Allow ${basePath} for this session`,
-		"Allow a prefix for this session",
-		"Deny",
-	]);
-	if (!choice || choice === "Deny") return undefined;
-	if (choice === "Allow a prefix for this session") {
-		let prefill = path.dirname(basePath);
-		try {
-			if (fs.statSync(basePath).isDirectory()) prefill = basePath;
-		} catch {
-			/* missing node: fall back to the parent dir */
-		}
-		const entered = await ui.input("Prefix to allow (directory)", prefill);
-		if (entered === undefined || entered.trim() === "") return undefined;
-		return { tool: ownerTool, kind: "prefix", path: path.resolve(expandTilde(entered.trim())) };
-	}
-	return { tool: ownerTool, kind: "path", path: basePath };
-}
 
 function expandTilde(p: string): string {
 	if (p === "~") return os.homedir();
