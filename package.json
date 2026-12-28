@@ -17,10 +17,12 @@
     "bundle": "esbuild src/seatbelt.ts --bundle --format=esm --platform=node --external:@earendil-works/pi-coding-agent --external:@earendil-works/pi-agent-core --external:@earendil-works/pi-ai --external:typebox --outfile=dist/index.js"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "*",
     "esbuild": "*",
-    "typebox": "*",
     "typescript": "^5.9.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
   },
   "pi": {
     "extensions": "./src/seatbelt.ts"
