@@ -25,6 +25,6 @@
     "typebox": "*"
   },
   "pi": {
-    "extensions": "./src/seatbelt.ts"
+    "extensions": ["./src/seatbelt.ts"]
   }
 }
