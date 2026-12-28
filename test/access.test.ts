@@ -56,7 +56,10 @@ test("line suffix stripped, tilde expanded, relative paths resolved against cwd"
 	withHome(() => {
 		const home = os.homedir();
 		assert.equal(fileGateReason("read", "~/x.ts:12", "/tmp/wk", defaults), path.join(home, "x.ts"));
-		assert.equal(fileGateReason("read", "../outside.txt", "/tmp/wk", defaults), "/tmp/outside.txt");
+		// a relative escape only gets flagged when the cwd itself sits outside
+		// the policy (the realistic case); from /tmp/wk it stays inside /tmp
+		const proj = path.join(os.homedir(), "project");
+		assert.equal(fileGateReason("read", "../outside.txt", proj, defaults), path.join(os.homedir(), "outside.txt"));
 		assert.equal(fileGateReason("read", "/tmp/wk/inside.txt", "/tmp/wk", defaults), null);
 	});
 });
