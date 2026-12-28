@@ -30,9 +30,10 @@ Machine: macOS 27.3.1 (26C91), Apple Silicon, nix + homebrew in PATH.
    Baseline carries both spellings.
 8. TLS tooling needs `/etc(/private/etc)` readable: curl without it fails
    with an OpenSSL "Auto configuration failed"/bss_file fopen error.
-9. `os.tmpdir()` on macOS is `/var/folders/...` — NOT in the policy rw set.
-   e2e and real-world cwds under /private/tmp or $HOME work; a pi session
-   started in /var/folders temp would need a grant for its own cwd.
+9. `os.tmpdir()` on macOS is `/var/folders/...` — the cwd is ALWAYS added
+   to the read+write groups of the profile regardless of location, so a pi
+   session in /var/folders temp still works (verified by e2e policy design;
+   note writes outside cwd there are still gated).
 
 ## Exec baseline
 
@@ -43,6 +44,10 @@ Machine: macOS 27.3.1 (26C91), Apple Silicon, nix + homebrew in PATH.
 ## Setuid
 
 11. See the "Setuid probe (e2e)" line appended below by the test run.
+
+Setuid probe (e2e): sandbox refused setuid exec (EPERM)
+
+Setuid probe (e2e): sandbox refused setuid exec (EPERM)
 
 Setuid probe (e2e): sandbox refused setuid exec (EPERM)
 
