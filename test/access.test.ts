@@ -23,8 +23,10 @@ test("read gate: outside content path flagged, /etc baseline allowed, extraReadP
 		const home = os.homedir();
 		assert.equal(fileGateReason("read", "~/secrets.txt", "/tmp/wk", defaults), path.join(home, "secrets.txt"));
 		assert.equal(fileGateReason("read", "/etc/hosts", "/tmp/wk", defaults), null);
+		// production always passes the LOADED config, whose paths are already
+		// tilde-expanded by loadSeatbeltConfig
 		assert.equal(
-			fileGateReason("read", "~/.zshrc", "/tmp/wk", { ...defaults, extraReadPaths: ["~/.zshrc"] }),
+			fileGateReason("read", "~/.zshrc", "/tmp/wk", { ...defaults, extraReadPaths: [path.join(home, ".zshrc")] }),
 			null,
 		);
 	});
@@ -38,7 +40,7 @@ test("write gate: tmp spellings and ~/.pi allowed, other home paths flagged unle
 		assert.equal(fileGateReason("write", "~/.pi/agent/foo.json", "/tmp/wk", defaults), null);
 		assert.equal(fileGateReason("write", "~/notes.txt", "/tmp/wk", defaults), path.join(home, "notes.txt"));
 		assert.equal(
-			fileGateReason("write", "~/notes.txt", "/tmp/wk", { ...defaults, extraWritePaths: ["~/notes.txt"] }),
+			fileGateReason("write", "~/notes.txt", "/tmp/wk", { ...defaults, extraWritePaths: [path.join(home, "notes.txt")] }),
 			null,
 		);
 	});
@@ -54,7 +56,7 @@ test("line suffix stripped, tilde expanded, relative paths resolved against cwd"
 	withHome(() => {
 		const home = os.homedir();
 		assert.equal(fileGateReason("read", "~/x.ts:12", "/tmp/wk", defaults), path.join(home, "x.ts"));
-		assert.equal(fileGateReason("read", "../outside.txt", "/tmp/wk", defaults), "/outside.txt");
+		assert.equal(fileGateReason("read", "../outside.txt", "/tmp/wk", defaults), "/tmp/outside.txt");
 		assert.equal(fileGateReason("read", "/tmp/wk/inside.txt", "/tmp/wk", defaults), null);
 	});
 });
