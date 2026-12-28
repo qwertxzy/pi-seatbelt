@@ -25,6 +25,16 @@ function policyTmpdir(): string {
 	return fs.mkdtempSync("/private/tmp/pi-seatbelt-e2e-");
 }
 
+function deferred<T>(): { promise: Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void } {
+	let resolve!: (v: T) => void;
+	let reject!: (e: unknown) => void;
+	const promise = new Promise<T>((res, rej) => {
+		resolve = res;
+		reject = rej;
+	});
+	return { promise, resolve, reject };
+}
+
 type ToolDef = {
 	name: string;
 	execute: (id: string, params: unknown, signal?: unknown, onUpdate?: unknown, ctx?: unknown) => Promise<{ content: { type: string; text?: string }[]; isError?: boolean }>;
@@ -118,6 +128,8 @@ test("extension tool layer: sandbox tiers, grant flow, session store, fail-close
 	fs.writeFileSync(grantFile, "grant-me");
 	const cwd = policyTmpdir();
 	const gateTarget = path.join(grantDir, "data.txt");
+	const outsideWriteFile = path.join(home, "pi-seatbelt-e2e-write.txt");
+	try { fs.rmSync(outsideWriteFile, { force: true }); } catch { /* ignore */ }
 
 	await t.test("session_start registers bash tool and sets status", async () => {
 		const h = makeHarness();
@@ -248,8 +260,110 @@ test("extension tool layer: sandbox tiers, grant flow, session store, fail-close
 		assert.ok(textOf(r).includes("non-interactive"));
 	});
 
+	await t.test("write-gating: outside write denied, grant path allows exact rewrite", async () => {
+		const h = makeHarness();
+		wireSinks(h);
+		await h.runSessionStart(sessionCtx({ cwd }));
+		const bash = h.tools.get("bash")!;
+		const denied = await bash.execute("w1", { command: `echo x > '${outsideWriteFile}'` }, undefined, undefined, toolCtx({ cwd }));
+		assert.equal(denied.isError, true, textOf(denied));
+		// grant the exact path via the dialog (first option = allow path)
+		const grant = h.tools.get("grant")!;
+		const uiAllow = {
+			select: async (_t: string, options: string[]) => options[0],
+			input: async () => undefined,
+			confirm: async () => false,
+			notify: () => {},
+		};
+		const g = await grant.execute("g3", { path: outsideWriteFile }, undefined, undefined, toolCtx({ cwd, ui: uiAllow }));
+		assert.equal(g.isError, undefined, textOf(g));
+		const ok = await bash.execute("w2", { command: `echo x > '${outsideWriteFile}' && cat '${outsideWriteFile}'` }, undefined, undefined, toolCtx({ hasUI: false, cwd }));
+		assert.equal(ok.isError, undefined, textOf(ok));
+		assert.ok(textOf(ok).includes("x"));
+	});
+
+	await t.test("net off blocks loopback TCP, net on restores; unix socket still connects", async () => {
+		const h = makeHarness();
+		wireSinks(h);
+		await h.runSessionStart(sessionCtx({ cwd }));
+		const bash = h.tools.get("bash")!;
+		const net = h.commands.get("net") as unknown as { handler: (args: string, ctx: unknown) => Promise<void> };
+		const http = await import("node:http");
+		const server = http.createServer((_req, res) => res.end("net-ok-body"));
+		await new Promise<void>((res) => server.listen(0, "127.0.0.1", res));
+		const port = (server.address() as { port: number }).port;
+		try {
+			await net.handler("off", toolCtx({ cwd }));
+			const blocked = await bash.execute("n1", { command: `curl -s --max-time 5 http://127.0.0.1:${port}/` }, undefined, undefined, toolCtx({ cwd }));
+			assert.equal(blocked.isError, true, `expected TCP blocked, got: ${textOf(blocked)}`);
+			await net.handler("on", toolCtx({ cwd }));
+			const allowed = await bash.execute("n2", { command: `curl -s --max-time 5 http://127.0.0.1:${port}/` }, undefined, undefined, toolCtx({ cwd }));
+			assert.equal(allowed.isError, undefined, textOf(allowed));
+			assert.ok(textOf(allowed).includes("net-ok-body"));
+
+			// unix sockets survive net off — probe with a hard timeout so a
+			// failed child can never leak and hang the runner
+			const netMod = await import("node:net");
+			const sockPath = path.join(cwd, "e2e.sock");
+			const gotPing = deferred<void>();
+			const uds = netMod.createServer((s) => {
+				s.on("data", (d) => {
+					if (d.toString().includes("ping")) gotPing.resolve();
+				});
+			});
+			await new Promise<void>((res) => uds.listen(sockPath, () => res()));
+			try {
+				const probe = await bash.execute("n3", {
+					command: `node -e 'const net=require("node:net");const s=net.connect(process.argv[1]);s.on("connect",()=>{s.write("ping");s.end();setTimeout(()=>process.exit(0),300)});s.on("error",()=>process.exit(1))' '${sockPath}'`,
+					timeout: 10,
+				}, undefined, undefined, toolCtx({ cwd }));
+				assert.equal(probe.isError, undefined, `unix-socket probe failed: ${textOf(probe)}`);
+				await Promise.race([
+					gotPing.promise,
+					new Promise((_, rej) => setTimeout(() => rej(new Error("server never received ping")), 3000)),
+				]);
+			} finally {
+				uds.close();
+				try { fs.rmSync(sockPath, { force: true }); } catch { /* ignore */ }
+			}
+		} finally {
+			server.close();
+		}
+	});
+
+	await t.test("cwd with a space works end-to-end", async () => {
+		const spaceCwd = "/private/tmp/pi seatbelt dir";
+		fs.mkdirSync(spaceCwd, { recursive: true });
+		try {
+			const h = makeHarness();
+			wireSinks(h);
+			await h.runSessionStart(sessionCtx({ cwd: spaceCwd }));
+			const bash = h.tools.get("bash")!;
+			const r = await bash.execute("s1", { command: "echo space-ok > out.txt && cat out.txt" }, undefined, undefined, toolCtx({ cwd: spaceCwd }));
+			assert.equal(r.isError, undefined, textOf(r));
+			assert.ok(textOf(r).includes("space-ok"));
+		} finally {
+			fs.rmSync(spaceCwd, { recursive: true, force: true });
+		}
+	});
+
+	await t.test("setuid probe: sandbox either refuses setuid exec or sudo runs constrained", async () => {
+		const h = makeHarness();
+		wireSinks(h);
+		await h.runSessionStart(sessionCtx({ cwd }));
+		const bash = h.tools.get("bash")!;
+		const r = await bash.execute("s2", { command: "sudo -n true 2>&1; echo probe-exit=$?", timeout: 15 }, undefined, undefined, toolCtx({ cwd }));
+		const text = textOf(r);
+		const refused = /operation not permitted/i.test(text);
+		const ranConstrained = /probe-exit=1/.test(text); // sudo ran, demanded a password, exited 1
+		assert.ok(refused || ranConstrained, `unexpected setuid behavior: ${text}`);
+		const observed = refused ? "sandbox refused setuid exec (EPERM)" : "sudo exec succeeded; sandbox survived (sudo exited 1 wanting a password)";
+		fs.appendFileSync(new URL("../docs/spike-notes.md", import.meta.url), `\nSetuid probe (e2e): ${observed}\n`);
+	});
+
 	// cleanup
 	fs.rmSync(cwd, { recursive: true, force: true });
 	fs.rmSync(grantDir, { recursive: true, force: true });
 	fs.rmSync(outsideFile, { force: true });
+	fs.rmSync(outsideWriteFile, { force: true });
 });

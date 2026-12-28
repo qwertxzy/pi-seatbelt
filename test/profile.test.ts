@@ -9,10 +9,10 @@ const EXPECTED_BASE = [
 	`(import "system.sb")`,
 	`(allow file-read-metadata)`,
 	`(allow file-read-data (vnode-type DIRECTORY))`,
-	`(allow file-read-data (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/etc") (subpath "/usr/share") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/opt/homebrew") (subpath "/nix") (subpath "/usr/local") (subpath "/System/Cryptexes") (subpath "/var/run/com.apple.security.cryptexd") (literal "/dev/null") (literal "/dev/zero") (literal "/dev/urandom") (literal "/dev/random"))`,
+	`(allow file-read-data (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/etc") (subpath "/private/etc") (subpath "/usr/share") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/opt/homebrew") (subpath "/nix") (subpath "/usr/local") (subpath "/System/Cryptexes") (subpath "/var/run/com.apple.security.cryptexd") (literal "/dev/null") (literal "/dev/zero") (literal "/dev/urandom") (literal "/dev/random") (subpath "/tmp/wk") (subpath "/tmp") (subpath "/private/tmp") (subpath "/var/tmp") (subpath "/private/var/tmp") (subpath "/Users/u/.pi") (subpath "/Users/u/.local"))`,
 	`(allow file-write* (subpath "/tmp/wk") (subpath "/tmp") (subpath "/private/tmp") (subpath "/var/tmp") (subpath "/private/var/tmp") (subpath "/Users/u/.pi") (subpath "/Users/u/.local"))`,
 	`(allow file-write* (literal "/dev/null"))`,
-	`(allow process-exec* (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/etc") (subpath "/usr/share") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/opt/homebrew") (subpath "/nix") (subpath "/usr/local") (subpath "/System/Cryptexes") (subpath "/var/run/com.apple.security.cryptexd") (subpath "/tmp/wk") (subpath "/tmp") (subpath "/private/tmp") (subpath "/var/tmp") (subpath "/private/var/tmp") (subpath "/Users/u/.pi") (subpath "/Users/u/.local"))`,
+	`(allow process-exec* (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/etc") (subpath "/private/etc") (subpath "/usr/share") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/opt/homebrew") (subpath "/nix") (subpath "/usr/local") (subpath "/System/Cryptexes") (subpath "/var/run/com.apple.security.cryptexd") (subpath "/tmp/wk") (subpath "/tmp") (subpath "/private/tmp") (subpath "/var/tmp") (subpath "/private/var/tmp") (subpath "/Users/u/.pi") (subpath "/Users/u/.local"))`,
 	`(allow process-fork)`,
 	`(allow network-outbound)`,
 	`(allow network-inbound)`,
@@ -92,7 +92,7 @@ test("cwd with a space is quoted in every group and parens stay balanced", () =>
 
 test("SYSTEM_BASELINE is the pinned verbatim list", () => {
 	assert.deepEqual([...SYSTEM_BASELINE], [
-		"/System", "/usr", "/bin", "/sbin", "/etc", "/usr/share",
+		"/System", "/usr", "/bin", "/sbin", "/etc", "/private/etc", "/usr/share",
 		"/private/var/db/dyld", "/private/var/db/timezone",
 		"/opt/homebrew", "/nix", "/usr/local", "/System/Cryptexes",
 		"/var/run/com.apple.security.cryptexd",

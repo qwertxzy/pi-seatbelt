@@ -25,6 +25,7 @@ export const SYSTEM_BASELINE: readonly string[] = [
 	"/bin",
 	"/sbin",
 	"/etc",
+	"/private/etc",
 	"/usr/share",
 	"/private/var/db/dyld",
 	"/private/var/db/timezone",
@@ -88,6 +89,7 @@ export function buildProfile(
 	const readDataGroup = [
 		subpaths(SYSTEM_BASELINE),
 		literals(DEV_READ),
+		subpaths(rw),
 		subpaths(cfg.extraReadPaths),
 		...grantRead,
 	]

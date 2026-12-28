@@ -129,8 +129,24 @@ export function createSeatbeltOperations(opts: SeatbeltOperationsOptions): BashO
 			return await new Promise<ExecResult>((resolve, reject) => {
 				const child = spawn(bin, ["-f", profileFile, shell, "-c", command], {
 					cwd,
+					// group leader: timeout/abort kill the whole tree (sandbox-exec,
+					// the shell, and every grandchild) — a lone child.kill() orphans
+					// the shell, which keeps our output pipes open forever
+					detached: process.platform !== "win32",
 					stdio: ["ignore", "pipe", "pipe"],
 				});
+				const killTree = () => {
+					if (!child.pid) return;
+					try {
+						process.kill(-child.pid, "SIGKILL");
+					} catch {
+						try {
+							child.kill("SIGKILL");
+						} catch {
+							/* already gone */
+						}
+					}
+				};
 				let settled = false;
 				const fail = (message: string) => {
 					if (!settled) {
@@ -165,11 +181,13 @@ export function createSeatbeltOperations(opts: SeatbeltOperationsOptions): BashO
 					});
 
 				let timer: NodeJS.Timeout | undefined;
-				const timeoutMs = options.timeout;
-				if (timeoutMs && timeoutMs > 0) {
-					timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+				// pi's bash tool passes `timeout` in SECONDS (its default ops
+				// converts to ms itself); custom operations must convert too.
+				const timeoutSec = options.timeout;
+				if (timeoutSec && timeoutSec > 0) {
+					timer = setTimeout(() => killTree(), timeoutSec * 1000);
 				}
-				options.signal?.addEventListener("abort", () => child.kill("SIGKILL"), { once: true });
+				options.signal?.addEventListener("abort", () => killTree(), { once: true });
 
 				child.on("close", (code, signal) => {
 					if (timer) clearTimeout(timer);

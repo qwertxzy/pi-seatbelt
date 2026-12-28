@@ -332,7 +332,12 @@ export default function piSeatbelt(pi: ExtensionAPI) {
 			}
 			let p = expandTilde(params.path.trim());
 			p = path.resolve(ctx.cwd ?? cwd, p);
-			if (!fs.existsSync(p)) {
+			// The denied path may not exist yet (a denied write never created
+			// the file) — accept it when some ancestor exists; refuse only if
+			// nothing on the chain exists (almost certainly a typo).
+			let anchor = p;
+			while (anchor !== "/" && !fs.existsSync(anchor)) anchor = path.dirname(anchor);
+			if (anchor === "/" && !fs.existsSync("/")) {
 				return errResult(`pi-seatbelt: "${p}" does not exist — the path is probably wrong. Re-read the command output and grant the path that was actually denied.`);
 			}
 			const entry = await askAccessDialog(ctx.ui, p, "bash");
